@@ -1,20 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { tokenActual } from '@/shared/auth/auth';
+import { useCallback, useState } from 'react';
 import { DESPACHO } from '@/derecho';
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api';
-
-export interface CasoDraft {
-  tipo: '' | 'querella' | 'queja';
-  viaProcesal: '' | 'verbal_abreviado' | 'verbal';
-  querellante: string;
-  querellado: string;
-  comportamiento: string;
-  articuloInfringido: string;
-  direccion: string;
-  proximoPaso: string;
-  anotaciones: string;
-}
+import { pedirRecepcion } from '@/shared/recepcion/api';
+import { leerCaseFiled, leerCaseUpdate, limpiarMarcadores } from '@/shared/recepcion/marcadores';
+import { useBorradorRadicacion } from '@/features/radicador/borradorStore';
+import { PROPUESTA_VACIA, type PropuestaRadicacion } from '@/shared/catalogo/types';
 
 export interface ChatMessage {
   rol: 'agente' | 'inspector';
@@ -22,72 +11,36 @@ export interface ChatMessage {
   streaming?: boolean;
 }
 
-const DRAFT_INICIAL: CasoDraft = {
-  tipo: '',
-  viaProcesal: '',
-  querellante: '',
-  querellado: '',
-  comportamiento: '',
-  articuloInfringido: '',
-  direccion: '',
-  proximoPaso: '',
-  anotaciones: '',
-};
-
-const CASE_UPDATE_RE = /<case_update>([\s\S]*?)<\/case_update>/;
-
-function parseCaseUpdate(texto: string): Partial<CasoDraft> {
-  const match = CASE_UPDATE_RE.exec(texto);
-  if (!match) return {};
-  try {
-    return JSON.parse(match[1]) as Partial<CasoDraft>;
-  } catch {
-    return {};
-  }
+/** Lo que emite `<case_filed>` cuando el expediente lo abrió el backend. */
+export interface CasoRadicado {
+  id: string;
+  filingNumber: string;
+  currentStateCode: string;
+  readyForFallo: boolean;
 }
 
-function limpiarMarcadores(texto: string): string {
-  // Remove complete markers first
-  let result = texto.replace(/<case_update>[\s\S]*?<\/case_update>/g, '');
-  // Remove any partial/open marker still being streamed (no closing tag yet)
-  result = result.replace(/<case_update>[\s\S]*/, '');
-  return result.trim();
-}
-
+/**
+ * La conversación de radicación.
+ *
+ * Lo que el agente extrae se acumula en el borrador compartido, que es de donde
+ * lee el formulario y de donde sale lo que se guarda. Antes vivía en un `draft`
+ * propio, de solo lectura y con claves fijas —hechos, pretensión, juzgado—, que
+ * el catálogo del cerebro no declara: la ficha se quedaba en «Aún no informado»
+ * aunque el agente hubiera leído el documento entero.
+ */
 export function useIntakeChat() {
   const [mensajes, setMensajes] = useState<ChatMessage[]>([
     {
       rol: 'agente',
-      texto:
-        `Buenos días. Soy el asistente de radicación de la ${DESPACHO.nombre}. ¿Cuál es el motivo de su solicitud hoy?`,
+      texto: `Buenos días. Soy el asistente de radicación de la ${DESPACHO.nombre}. ¿Cuál es el motivo de su solicitud hoy?`,
     },
   ]);
-  const [draft, setDraft] = useState<CasoDraft>(DRAFT_INICIAL);
   const [cargando, setCargando] = useState(false);
-  const [recentFields, setRecentFields] = useState<Set<keyof CasoDraft>>(new Set());
-  const turnoRef = useRef(0);
-  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    },
-    [],
-  );
-
-  const flashFields = useCallback((campos: (keyof CasoDraft)[]) => {
-    if (campos.length === 0) return;
-    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    setRecentFields(new Set(campos));
-    flashTimerRef.current = setTimeout(() => setRecentFields(new Set()), 2200);
-  }, []);
+  const [casoRadicado, setCasoRadicado] = useState<CasoRadicado | null>(null);
 
   const enviar = useCallback(
-    async (texto: string) => {
+    async (texto: string, archivos?: File[]) => {
       if (!texto.trim() || cargando) return;
-
-      const turno = turnoRef.current;
-      turnoRef.current += 1;
 
       setMensajes((prev) => [
         ...prev,
@@ -97,68 +50,61 @@ export function useIntakeChat() {
       setCargando(true);
 
       try {
-        const token = tokenActual();
-        const res = await fetch(`${API_BASE}/intake/chat`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({ mensaje: texto.trim(), turno }),
+        // Sin caseId: este ES el chat de radicación. Lo que abre el expediente es
+        // el botón de guardar del formulario, no esta llamada.
+        const respuesta = await pedirRecepcion({
+          texto: texto.trim(),
+          archivos,
+          // Una radicación, un hilo de memoria: ver borradorStore.conversacion().
+          conversacionId: useBorradorRadicacion.getState().conversacion(),
         });
+        const leida = leerCaseUpdate<Partial<PropuestaRadicacion>>(respuesta);
+        const radicado = leerCaseFiled<CasoRadicado>(respuesta);
 
-        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let acumulado = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          acumulado += decoder.decode(value, { stream: true });
-          const visible = limpiarMarcadores(acumulado);
-          setMensajes((prev) => {
-            const copia = [...prev];
-            copia[copia.length - 1] = { rol: 'agente', texto: visible, streaming: true };
-            return copia;
-          });
-        }
-
-        const actualiza = parseCaseUpdate(acumulado);
-        const visible = limpiarMarcadores(acumulado);
-
-        setMensajes((prev) => {
-          const copia = [...prev];
-          copia[copia.length - 1] = { rol: 'agente', texto: visible };
-          return copia;
-        });
-
-        if (Object.keys(actualiza).length > 0) {
-          setDraft((prev) => ({ ...prev, ...actualiza }));
-          flashFields(Object.keys(actualiza) as (keyof CasoDraft)[]);
-        }
+        responder(setMensajes, limpiarMarcadores(respuesta));
+        if (leida) acumular(leida, archivos);
+        if (radicado) setCasoRadicado(radicado);
       } catch {
-        setMensajes((prev) => {
-          const copia = [...prev];
-          copia[copia.length - 1] = {
-            rol: 'agente',
-            texto: 'Hubo un error al procesar la solicitud. Por favor intente de nuevo.',
-          };
-          return copia;
-        });
+        responder(setMensajes, 'Hubo un error al procesar la solicitud. Por favor intente de nuevo.');
       } finally {
         setCargando(false);
       }
     },
-    [cargando, flashFields],
+    [cargando],
   );
 
-  const completoMinimo =
-    draft.tipo !== '' &&
-    draft.querellante.trim() !== '' &&
-    draft.querellado.trim() !== '' &&
-    draft.comportamiento.trim() !== '';
+  return { mensajes, cargando, enviar, casoRadicado };
+}
 
-  return { mensajes, draft, setDraft, cargando, recentFields, enviar, completoMinimo };
+function responder(setMensajes: React.Dispatch<React.SetStateAction<ChatMessage[]>>, texto: string) {
+  setMensajes((prev) => [...prev.slice(0, -1), { rol: 'agente', texto }]);
+}
+
+/**
+ * Funde el turno sobre lo que ya había: una conversación va completando el caso, y
+ * un turno que solo aporta la dirección no puede borrar las partes del anterior.
+ * Lo nuevo gana sobre la clave repetida; las listas vacías no pisan a las llenas.
+ */
+function acumular(leida: Partial<PropuestaRadicacion>, archivos?: File[]) {
+  const { propuesta, documentos, proponer } = useBorradorRadicacion.getState();
+  const previa = propuesta ?? PROPUESTA_VACIA;
+
+  proponer(
+    useBorradorRadicacion.getState().respuesta ?? '',
+    {
+      ...previa,
+      ...soloLoQueTrae(leida),
+      campos: { ...previa.campos, ...(leida.campos ?? {}) },
+      partes: leida.partes?.length ? leida.partes : previa.partes,
+      requisitos: leida.requisitos?.length ? leida.requisitos : previa.requisitos,
+    },
+    [...documentos, ...(archivos ?? []).map((archivo) => archivo.name)],
+  );
+}
+
+/** Un hueco no pisa un dato: el agente devuelve null en lo que todavía no sabe. */
+function soloLoQueTrae(leida: Partial<PropuestaRadicacion>): Partial<PropuestaRadicacion> {
+  return Object.fromEntries(
+    Object.entries(leida).filter(([, valor]) => valor !== undefined && valor !== null),
+  ) as Partial<PropuestaRadicacion>;
 }

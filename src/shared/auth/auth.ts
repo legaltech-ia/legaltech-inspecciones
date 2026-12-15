@@ -30,7 +30,13 @@ export interface Sesion {
 
 const SESSION_KEY = 'authSession';
 
+/** `sessionStorage` no existe en Node (pruebas que no declaran entorno jsdom) — este módulo ahora se importa desde más sitios de los que se importaba antes. */
+function haySessionStorage(): boolean {
+  return typeof sessionStorage !== 'undefined';
+}
+
 export function leerSesion(): Sesion | null {
+  if (!haySessionStorage()) return null;
   const raw = sessionStorage.getItem(SESSION_KEY);
   if (!raw) return null;
   try {
@@ -42,10 +48,12 @@ export function leerSesion(): Sesion | null {
 }
 
 export function guardarSesion(sesion: Sesion): void {
+  if (!haySessionStorage()) return;
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(sesion));
 }
 
 export function limpiarSesion(): void {
+  if (!haySessionStorage()) return;
   sessionStorage.removeItem(SESSION_KEY);
 }
 
@@ -55,14 +63,21 @@ export function tokenActual(): string | null {
 }
 
 /**
- * El backend solo devuelve username por ahora; rol y despacho quedan con
- * valores por defecto hasta que el servicio de autenticación los exponga.
+ * El backend solo devuelve username (email) por ahora; nunca mostrar el email
+ * crudo en la UI: sin fullName, se presenta la parte local capitalizada
+ * ("diarc91@…" → "Diarc91").
  */
+function nombreParaMostrar(sesion: Sesion): string {
+  const local = sesion.username.split('@')[0] ?? sesion.username;
+  const presentable = local.charAt(0).toUpperCase() + local.slice(1);
+  return sesion.fullName?.trim() || presentable;
+}
+
 function usuarioDesdeSesion(sesion: Sesion | null): Usuario | null {
   if (!sesion) return null;
   return {
     id: sesion.username,
-    nombre: sesion.fullName ?? sesion.username,
+    nombre: nombreParaMostrar(sesion),
     rol: 'inspector',
     despacho: DESPACHO.nombre,
   };
