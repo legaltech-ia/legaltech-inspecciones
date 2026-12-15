@@ -11,7 +11,7 @@ import type { DocumentoLegal } from './documentoLegal';
  * `constancia_incumplimiento_pago` y `constancia_incumplimiento_actividad`
  * de brains/derecho-policia-convivencia/maquinas-estado.yaml.
  *
- * Mirror de okf-bundles/roles-profesionales/inspector-policia/plantillas/
+ * Mirror de okf-bundles/professional-role/inspector-policia/plantillas/
  * constancia-incumplimiento-pronto-pago.yaml y
  * constancia-incumplimiento-actividad-pedagogica.yaml. Párrafos fijos
  * transcritos y anonimizados de docs/superpowers/plan-sources/

@@ -10,7 +10,7 @@ import type { DocumentoLegal } from './documentoLegal';
  * expediente en las rutas pronto_pago y conmutacion (sustituye a la
  * constancia de inasistencia, que solo aplica en la ruta firmeza). La
  * firma el auxiliar administrativo del despacho — nunca el inspector por
- * defecto. Mirror de okf-bundles/roles-profesionales/inspector-policia/
+ * defecto. Mirror de okf-bundles/professional-role/inspector-policia/
  * plantillas/constancia-comparecencia-solicitud.yaml. Esta constancia solo
  * deja constancia del hecho; la decisión de fondo (declarar la firmeza y
  * aplicar el descuento o la conmutación) la toma el acta correspondiente,

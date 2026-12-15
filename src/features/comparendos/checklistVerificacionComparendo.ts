@@ -1,7 +1,7 @@
 /**
  * Checklist de verificación humana del comparendo (`verificar_comparendo`,
  * recibido -> verificado) — espejo declarativo, no se lee en runtime, de:
- *   okf-bundles/roles-profesionales/inspector-policia/checklists/comparendo.md
+ *   okf-bundles/professional-role/inspector-policia/checklists/comparendo.md
  * Los 7 ítems y su orden deben coincidir con ese archivo; cualquier cambio
  * de criterio de verificación se hace primero allí, no aquí.
  */

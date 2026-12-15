@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
-const OKF = join(AQUI, '../../../../okf-bundles/roles-profesionales/inspector-policia/plantillas');
+const OKF = join(AQUI, '../../../../okf-bundles/professional-role/inspector-policia/plantillas');
 
 /**
  * Pares OKF↔TS que ya existían al levantar el trinquete (16 ago 2026): clave OKF →

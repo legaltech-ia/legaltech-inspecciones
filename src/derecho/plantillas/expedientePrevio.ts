@@ -14,7 +14,7 @@ import {
  * comparendo (se descarga aparte), NI la consulta RNMC (motiva el acta, no
  * el expediente), NI el acta final: "el acta va aparte y el expediente
  * inicial también" — son DOS descargas independientes, no un solo
- * documento. Mirror de okf-bundles/roles-profesionales/inspector-policia/
+ * documento. Mirror de okf-bundles/professional-role/inspector-policia/
  * plantillas/expediente-previo.yaml.
  */
 export type RutaExpediente = RutaComparecencia | 'firmeza';

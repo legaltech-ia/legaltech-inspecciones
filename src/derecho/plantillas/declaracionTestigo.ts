@@ -6,7 +6,7 @@ import type { DocumentoLegal } from './documentoLegal';
  * (art. 223 núm. 3 lit. c, Ley 1801 de 2016) — prueba testimonial decretada
  * a solicitud de una de las partes (ver auto-decreta-pruebas-suspende.yaml,
  * slot pruebasDecretadas) y practicada antes de la audiencia de fallo.
- * Mirror de okf-bundles/roles-profesionales/inspector-policia/plantillas/
+ * Mirror de okf-bundles/professional-role/inspector-policia/plantillas/
  * declaracion-testigo.yaml. Párrafos fijos transcritos y anonimizados de
  * docs/superpowers/plan-sources/despacho-audiencias/declaracion-testigo.txt
  * (instancia diligenciada); el interrogatorio se resume en pares

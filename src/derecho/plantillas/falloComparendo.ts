@@ -5,7 +5,7 @@ import { incluirSi, type DocumentoLegal, type SeccionDocumento } from './documen
 /**
  * Plantilla del FALLO del comparendo (audiencia de fallo, proceso verbal
  * abreviado, art. 223 núm. 3, Ley 1801 de 2016). Mirror de okf-bundles/
- * roles-profesionales/inspector-policia/plantillas/fallo-comparendo.yaml.
+ * professional-role/inspector-policia/plantillas/fallo-comparendo.yaml.
  * Sirve `emitir_fallo` (absuelve_unica, absuelve_continuacion,
  * sanciona_continuacion), `fallo_por_inasistencia` (inasistencia) y
  * `terminar_por_inactividad` (terminacion_inactividad).
