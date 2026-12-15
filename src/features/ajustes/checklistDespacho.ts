@@ -1,7 +1,7 @@
 /**
  * Checklist "Configuración del despacho" — renderizado a partir del nodo OKF
  * inspector-policia-checklist-configuracion-despacho (ver okf-bundles/
- * roles-profesionales/inspector-policia/checklists/configuracion-despacho.yaml),
+ * professional-role/inspector-policia/checklists/configuracion-despacho.yaml),
  * nunca hardcodeado en la UI: los 5 ítems y sus etiquetas vienen del YAML.
  *
  * Funciones puras (parseo + derivación de estado) para poder testearlas sin

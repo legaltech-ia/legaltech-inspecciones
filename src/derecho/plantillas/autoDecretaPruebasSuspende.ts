@@ -5,7 +5,7 @@ import type { DocumentoLegal } from './documentoLegal';
 /**
  * Plantilla del AUTO que decreta pruebas y suspende la audiencia pública
  * dentro del proceso verbal abreviado (art. 223 núm. 3, Ley 1801 de 2016).
- * Mirror de okf-bundles/roles-profesionales/inspector-policia/plantillas/
+ * Mirror de okf-bundles/professional-role/inspector-policia/plantillas/
  * auto-decreta-pruebas-suspende.yaml. Párrafos fijos transcritos y
  * anonimizados de docs/superpowers/plan-sources/despacho-audiencias/
  * auto-suspende-audiencia.txt (instancia diligenciada); los hechos,

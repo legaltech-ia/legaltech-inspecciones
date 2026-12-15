@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, DatePicker, Input, Segmented, Select, Spin, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Input, Segmented, Select, Spin, Table, Tag, Typography } from 'antd';
 import {
   DownloadOutlined,
   FilePdfOutlined,
   FileWordOutlined,
   PrinterOutlined,
   SearchOutlined,
-  UploadOutlined,
+  UnorderedListOutlined,
   WalletOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -15,17 +15,15 @@ import {
   liquidarProntoPago,
   rutasDisponibles,
   MULTA_GENERAL,
+  INCREMENTO_LABEL,
   type CausalIncremento,
   type DocumentoLegal,
   type RutaComparendo,
   type TipoMulta,
 } from '@/derecho';
-import {
-  parsearBdComparendos,
-  type Comparendo,
-  type ReporteImportacion,
-} from '@/features/actas/comparendos';
-import { extraerComparendoPdf } from '@/features/actas/extraerComparendoPdf';
+import { compararPorProceso } from '@/features/actas/comparendos';
+import { Link } from 'react-router-dom';
+import { extraerComparendoPdf, type ComparendoExtraido } from '@/features/actas/extraerComparendoPdf';
 import { descargarDocumentoLegalDocx } from '@/shared/documentos/documentoLegalDocx';
 import { descargarDocumentoLegalPdf } from '@/shared/documentos/documentoLegalPdf';
 import { ExpedientePrevioButton } from '@/shared/documentos/ExpedientePrevioButton';
@@ -34,16 +32,16 @@ import { ReincidenciaCausalField } from '@/shared/components/ReincidenciaCausalF
 import { ELEVACION, PALETA } from '@/theme/theme';
 import { useInspeccionStore } from '@/store/inspeccionStore';
 import { Campo } from '@/shared/ui/Campo';
-import { Bloque } from '@/shared/ui/Bloque';
+import { Tarjeta } from '@/shared/ui/Tarjeta';
 import { datosInicialesAcogida, type FormularioAcogida } from './formularioAcogida';
 import { viaAdmiteTipo, type ViaAcogida } from './viaAcogida';
+import { EstadoEnCola } from './EstadoEnCola';
 import { VistaPreviaActa } from '@/shared/documentos/VistaPreviaActa';
-import { TEXTO, RADIO, RELLENO } from '@/theme/escala';
+import { TEXTO } from '@/theme/escala';
 import { useComparendosStore } from '@/shared/comparendos/store';
-import { CabeceraPagina } from '@/shared/ui/CabeceraPagina';
-import { ESPACIO } from '@/theme/escala';
+import { CargarBaseComparendosButton } from '@/shared/comparendos/CargarBaseComparendosButton';
 
-const { Text } = Typography;
+const { Title, Text } = Typography;
 
 type RutaCarga = 'pdf' | 'excel';
 
@@ -129,15 +127,18 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
   // cada página tenía su copia en useState y el .xlsx cargado aquí no existía
   // en la queja de al lado.
   const bd = useComparendosStore((s) => s.comparendos);
-  const setBd = useComparendosStore((s) => s.cargar);
-  const [origenBd, setOrigenBd] = useState<'demo' | 'archivo'>('demo');
+  const bdOrdenada = useMemo(() => [...bd].sort(compararPorProceso), [bd]);
+  // La cola cuenta el trabajo de ESTA vía: un tipo que no la admite se sigue listando
+  // —el inspector tiene que ver por qué— pero no es un pendiente suyo.
+  const procedentes = useMemo(
+    () => bdOrdenada.filter((c) => viaAdmiteTipo(via, c.tipoMulta)),
+    [bdOrdenada, via],
+  );
   const [extrayendo, setExtrayendo] = useState(false);
-  const [camposExtraidos, setCamposExtraidos] = useState<(keyof Comparendo)[]>([]);
+  const [camposExtraidos, setCamposExtraidos] = useState<(keyof ComparendoExtraido)[]>([]);
   const [pdfEscaneado, setPdfEscaneado] = useState(false);
   const [archivoComparendo, setArchivoComparendo] = useState<File | null>(null);
-  const [reporteImportacion, setReporteImportacion] = useState<ReporteImportacion | null>(null);
   const [tieneMultasPendientes, setTieneMultasPendientes] = useState(false);
-  const archivoBdRef = useRef<HTMLInputElement>(null);
   const archivoPdfRef = useRef<HTMLInputElement>(null);
 
   function set<K extends keyof FormularioAcogida>(k: K, v: FormularioAcogida[K]) {
@@ -164,25 +165,6 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
     } finally {
       setExtrayendo(false);
       if (archivoPdfRef.current) archivoPdfRef.current.value = '';
-    }
-  }
-
-  async function cargarExcel(archivo: File | undefined) {
-    if (!archivo) return;
-    try {
-      const { comparendos: registros, reporte } = await parsearBdComparendos(archivo);
-      setReporteImportacion(reporte);
-      if (registros.length === 0) {
-        message.warning('El archivo no contiene comparendos reconocibles.');
-        return;
-      }
-      setBd(registros);
-      setOrigenBd('archivo');
-      message.success(`BD cargada: ${reporte.leidas.toLocaleString('es-CO')} comparendos.`);
-    } catch {
-      message.error('No fue posible leer el archivo.');
-    } finally {
-      if (archivoBdRef.current) archivoBdRef.current.value = '';
     }
   }
 
@@ -236,28 +218,105 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
 
   return (
     <div>
-      <CabeceraPagina titulo={via.titulo} descripcion={via.descripcion} />
-      <div style={{ height: ESPACIO.lg }} />
+      <Title level={2} style={{ marginBottom: 8, fontWeight: 700, color: PALETA.texto }}>
+        {via.titulo}
+      </Title>
+      <div style={{ marginBottom: 32, maxWidth: 760 }}>
+        <Text type="secondary" style={{ fontSize: TEXTO.titulo, lineHeight: 1.6 }}>
+          {via.descripcion}
+        </Text>
+      </div>
 
-      <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        {/* Un solo contenedor, no varias tarjetas compitiendo por peso —
-            mismo lenguaje que querellas/quejas (AreaTrabajoExpediente). */}
-        <section
+      {/* ── Cola de trabajo: comparendos de la base activa ── */}
+      <Tarjeta style={{ marginBottom: 22 }}>
+        <div
           style={{
-            flex: '1 1 380px',
-            maxWidth: 460,
-            minWidth: 340,
-            background: PALETA.superficie,
-            border: `1px solid ${PALETA.borde}`,
-            borderRadius: RADIO.tarjeta,
-            boxShadow: ELEVACION.base,
-            padding: RELLENO.tarjeta,
             display: 'flex',
-            flexDirection: 'column',
-            gap: ESPACIO.lg,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 12,
           }}
         >
-          <Bloque titulo="Origen de los datos del comparendo">
+          <Text strong style={{ flex: '1 1 auto', minWidth: 0 }}>
+            Cola de trabajo — {via.titulo.toLowerCase()} ({procedentes.length})
+          </Text>
+          <Link to="/panel/procesos">
+            <Button size="small" icon={<UnorderedListOutlined />}>Ver todos los procesos</Button>
+          </Link>
+        </div>
+        <CargarBaseComparendosButton />
+        <Table<import('@/features/actas/comparendos').Comparendo>
+          size="small"
+          pagination={{ pageSize: 8, hideOnSinglePage: true }}
+          // Sin esto la tabla se corta por la derecha en un teléfono y se lleva el botón Abrir.
+          scroll={{ x: 'max-content' }}
+          dataSource={bdOrdenada}
+          rowKey={(c) => c.comparendo}
+          onRow={(c) => ({
+            onClick: () => seleccionarComparendo(c.comparendo),
+            style: { cursor: 'pointer' },
+          })}
+          columns={[
+            { title: 'Proceso', dataIndex: 'proceso', key: 'proceso', width: 120 },
+            { title: 'Comparendo', dataIndex: 'comparendo', key: 'comparendo', width: 150 },
+            { title: 'Infractor', dataIndex: 'solicitado', key: 'solicitado', ellipsis: true },
+            {
+              title: 'Multa',
+              dataIndex: 'tipoMulta',
+              key: 'tipoMulta',
+              width: 80,
+              render: (t: TipoMulta) => `Tipo ${t}`,
+            },
+            {
+              title: 'Reincidencia',
+              dataIndex: 'causal',
+              key: 'causal',
+              width: 160,
+              render: (c: CausalIncremento) =>
+                c === 'ninguna' ? (
+                  <Tag color="default">Sin reincidencia</Tag>
+                ) : (
+                  <Tag color="volcano">{INCREMENTO_LABEL[c]}</Tag>
+                ),
+            },
+            {
+              title: 'Estado',
+              key: 'estado',
+              width: 110,
+              render: (_: unknown, c: import('@/features/actas/comparendos').Comparendo) => (
+                <EstadoEnCola
+                  via={via}
+                  tipoMulta={c.tipoMulta}
+                  enEdicion={datos.comparendo === c.comparendo}
+                />
+              ),
+            },
+            {
+              title: '',
+              key: 'accion',
+              width: 90,
+              render: (_: unknown, c: import('@/features/actas/comparendos').Comparendo) => (
+                <Button
+                  size="small"
+                  type={datos.comparendo === c.comparendo ? 'primary' : 'default'}
+                  onClick={(e) => { e.stopPropagation(); seleccionarComparendo(c.comparendo); }}
+                >
+                  Abrir
+                </Button>
+              ),
+            },
+          ]}
+        />
+      </Tarjeta>
+
+      <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 380px', maxWidth: 460, minWidth: 340 }}>
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 12 }}>
+              Origen de los datos del comparendo
+            </Text>
             <Segmented
               block
               value={rutaCarga}
@@ -268,35 +327,6 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
               ]}
               style={{ marginBottom: 14 }}
             />
-            {/* Mismo selector compacto que en firmeza — solo en la pestaña
-                PDF: la de Excel ya trae su propio buscador sobre la BD. */}
-            {bd.length > 0 && rutaCarga === 'pdf' && (
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: ESPACIO.md, marginBottom: ESPACIO.sm }}>
-                  <span style={{ flex: 1, height: 1, background: PALETA.borde }} />
-                  <span style={{ fontSize: TEXTO.nota, color: PALETA.textoTenue }}>
-                    o uno de la cola ({bd.length})
-                  </span>
-                  <span style={{ flex: 1, height: 1, background: PALETA.borde }} />
-                </div>
-                <Select
-                  showSearch
-                  allowClear
-                  style={{ width: '100%' }}
-                  placeholder="Comparendo, cédula o nombre…"
-                  suffixIcon={<SearchOutlined />}
-                  value={datos.comparendo || undefined}
-                  onChange={(v) => v && seleccionarComparendo(v)}
-                  filterOption={(input, option) =>
-                    String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                  }
-                  options={bd.map((c) => ({
-                    value: c.comparendo,
-                    label: `${c.comparendo} · ${c.solicitado} · CC ${c.cedula}`,
-                  }))}
-                />
-              </div>
-            )}
             {rutaCarga === 'pdf' ? (
               <>
                 <input
@@ -342,6 +372,7 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
               </>
             ) : (
               <>
+                <CargarBaseComparendosButton />
                 <Select
                   showSearch
                   placeholder="Número de comparendo, cédula o nombre…"
@@ -359,32 +390,14 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
                     label: `${c.comparendo} · ${c.solicitado} · CC ${c.cedula}`,
                   }))}
                 />
-                <input
-                  ref={archivoBdRef}
-                  type="file"
-                  accept=".xlsx,.xls"
-                  style={{ display: 'none' }}
-                  onChange={(e) => void cargarExcel(e.target.files?.[0])}
-                />
-                <Button icon={<UploadOutlined />} onClick={() => archivoBdRef.current?.click()} block>
-                  Cargar BD de comparendos (.xlsx)
-                </Button>
-                {reporteImportacion && (
-                  <Alert
-                    type="info"
-                    showIcon
-                    style={{ marginTop: 10, borderRadius: 14 }}
-                    message={`Válidas: ${reporteImportacion.leidas} · Descartadas: ${reporteImportacion.descartadas}`}
-                  />
-                )}
-                <Tag style={{ marginTop: 10 }} color={origenBd === 'archivo' ? 'green' : 'blue'}>
-                  {origenBd === 'archivo' ? 'BD del despacho' : 'BD de demostración'}
-                </Tag>
               </>
             )}
-          </Bloque>
+          </Tarjeta>
 
-          <Bloque titulo="Estado del plazo (art. 180 par. / art. 223A)">
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 12 }}>
+              Estado del plazo (art. 180 par. / art. 223A)
+            </Text>
             {!rutasHoy ? (
               <Text type="secondary">Cargue el comparendo para ver en qué día hábil del plazo va.</Text>
             ) : (
@@ -422,9 +435,12 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
                 )}
               </>
             )}
-          </Bloque>
+          </Tarjeta>
 
-          <Bloque titulo="Reincidencia y liquidación">
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 14 }}>
+              Reincidencia y liquidación
+            </Text>
             <div style={{ marginBottom: 16 }}>
               <ReincidenciaCausalField
                 causal={datos.causal}
@@ -434,9 +450,12 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
               />
             </div>
             <DesgloseValor via={via} tipoMulta={datos.tipoMulta} causal={datos.causal} />
-          </Bloque>
+          </Tarjeta>
 
-          <Bloque titulo="Datos del comparendo">
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 14 }}>
+              Datos del comparendo
+            </Text>
             <Campo label="No. comparendo">
               <Input value={datos.comparendo} onChange={(e) => set('comparendo', e.target.value)} placeholder="17-001-…" />
             </Campo>
@@ -515,19 +534,25 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
             )}
 
             {via.camposPropios(datos, set)}
-          </Bloque>
+          </Tarjeta>
 
-          {/* El despacho (municipio/inspector/inspección) ya no se edita
-              aquí, viene de Ajustes. */}
-          <div
-            style={{
-              borderTop: `1px solid ${PALETA.borde}`,
-              paddingTop: ESPACIO.lg,
-              display: 'flex',
-              gap: 10,
-              flexWrap: 'wrap',
-            }}
-          >
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 14 }}>
+              Despacho
+            </Text>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 12 }}>
+              <Campo label="Municipio">
+                <Input value={datos.municipio} onChange={(e) => set('municipio', e.target.value)} />
+              </Campo>
+              <Campo label="Inspector">
+                <Input value={datos.inspectorNombre} onChange={(e) => set('inspectorNombre', e.target.value)} />
+              </Campo>
+            </div>
+            <Campo label="Inspección">
+              <Input value={datos.inspeccion} onChange={(e) => set('inspeccion', e.target.value)} />
+            </Campo>
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
               <Button
                 type="primary"
                 icon={<DownloadOutlined />}
@@ -566,22 +591,23 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
                   hechos: datos.hechos,
                 }}
               />
-          </div>
-        </section>
+            </div>
+          </Tarjeta>
+        </div>
 
         <div style={{ flex: '1 1 520px', minWidth: 380 }}>
           {!acta ? (
             <div
               style={{
-                background: 'transparent',
-                border: `1px dashed ${PALETA.borde}`,
-                borderRadius: 20,
+                background: PALETA.superficie,
+                borderRadius: 24,
+                boxShadow: ELEVACION.base,
                 padding: '70px 40px',
                 textAlign: 'center',
                 color: PALETA.textoTenue,
               }}
             >
-              <WalletOutlined style={{ fontSize: 40, marginBottom: 14, color: PALETA.borde }} />
+              <WalletOutlined style={{ fontSize: 40, marginBottom: 14, color: '#c9cdd3' }} />
               <div style={{ fontSize: TEXTO.titulo }}>
                 {tipoAdmitido
                   ? 'Cargue el comparendo y complete los datos; el acta se redacta aquí en tiempo real.'
@@ -589,17 +615,7 @@ export function AreaTrabajoAcogida({ via }: { via: ViaAcogida }) {
               </div>
             </div>
           ) : (
-            <div
-              style={{
-                background: PALETA.superficie,
-                border: `1px solid ${PALETA.borde}`,
-                borderRadius: 16,
-                boxShadow: '0 2px 8px rgba(32,33,36,0.06)',
-                overflow: 'hidden',
-              }}
-            >
-              <VistaPreviaActa acta={acta} membreteDataUrl={inspeccion.membreteDataUrl} />
-            </div>
+            <VistaPreviaActa acta={acta} membreteDataUrl={inspeccion.membreteDataUrl} />
           )}
         </div>
       </div>

@@ -15,8 +15,6 @@ import {
 } from '@/shared/procesos/types';
 import { PALETA } from '@/theme/palette';
 import { TEXTO } from '@/theme/escala';
-import { useNavigate } from 'react-router-dom';
-import { ATAJOS_DESPACHO } from '@/shared/ai/atajosDelDespacho';
 
 const TODOS = 'todos';
 
@@ -102,11 +100,6 @@ export function ColumnaLateral({
           ) : (
             <ListaCasos casoActivo={casoActivo} onElegirCaso={onElegirCaso} />
           )}
-
-          {/* Los atajos del despacho: lo único que el chat sencillo tenía y
-              este no. Con ellos el asistente con skills pasa a ser un
-              superconjunto y elegir cuál se queda deja de costar nada. */}
-          <AtajosDelDespacho />
         </>
       )}
     </aside>
@@ -354,41 +347,3 @@ const estilos: Record<string, React.CSSProperties> = {
   },
   textoTenue: { color: PALETA.textoTenue, fontSize: TEXTO.base },
 };
-
-/** Los trámites a un clic, debajo del registro de la sesión. */
-function AtajosDelDespacho() {
-  const navegar = useNavigate();
-  return (
-    <div>
-      <div style={estilos.grupoLabel}>Herramientas</div>
-      {ATAJOS_DESPACHO.map((a) => (
-        <button
-          key={a.ruta}
-          type="button"
-          onClick={() => navegar(a.ruta)}
-          style={estilos.item}
-          title={a.detalle}
-        >
-          <span
-            aria-hidden
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 24,
-              height: 24,
-              borderRadius: 7,
-              background: a.fondo,
-              color: a.color,
-              flexShrink: 0,
-              marginRight: 8,
-            }}
-          >
-            {a.icono}
-          </span>
-          <span style={estilos.itemTitulo}>{a.label}</span>
-        </button>
-      ))}
-    </div>
-  );
-}

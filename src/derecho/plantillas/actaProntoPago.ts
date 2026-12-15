@@ -16,7 +16,7 @@ import {
 
 /**
  * Plantilla del ACTA PRONTO PAGO (art. 180 par., Ley 1801 de 2016). Mirror de
- * okf-bundles/roles-profesionales/inspector-policia/plantillas/acta-pronto-pago.yaml.
+ * okf-bundles/professional-role/inspector-policia/plantillas/acta-pronto-pago.yaml.
  * A diferencia del acta de firmeza, es bilateral (el solicitado comparece
  * dentro de los 5 días hábiles y firma notificado en el mismo acto) y declara
  * la firmeza aplicando de una vez el descuento del 50% (aceptación ficta de

@@ -10,6 +10,7 @@ import { NormaMark } from '@/shared/ai/NormaMark';
 import { NORMA } from '@/shared/ai/identity';
 import { useInspeccionStore } from '@/store/inspeccionStore';
 import { definicionDe, etiquetaEstado, type FilaProceso } from '@/shared/procesos/types';
+import { Markdown } from '@/shared/ai/Markdown';
 import { estilos } from './estilosPagina';
 import { ColumnaLateral } from './ColumnaLateral';
 import { PilaHerramientas } from './PilaHerramientas';
@@ -26,6 +27,12 @@ import {
 } from './skills';
 
 const SIN_CASO = '';
+
+/** Ancho del cajón de herramientas; la pila ocupa esto menos el padding del cuerpo (24 por lado). */
+const ANCHO_DRAWER_PILA = 440;
+
+/** Mismo corte que el riel del panel (index.css): debajo de esto es un telefono. */
+const ANCHO_MOVIL = 900;
 
 /**
  * Demo del asistente jurídico: el chat real de Legal con skills que aplican
@@ -58,7 +65,8 @@ export function AsistentePage() {
   const [artefacto, setArtefacto] = useState<{ titulo: string; artefacto: Artefacto } | null>(null);
   // Anchos de las columnas: arrastrables y recordados entre sesiones.
   const [anchoLateral, setAnchoLateral] = useAnchoPersistido('asistente.ancho.lateral', 268);
-  const [lateralColapsada, setLateralColapsada] = useState(false);
+  // En un telefono la columna de conversaciones deja 55 px de hilo: nace contraida.
+  const [lateralColapsada, setLateralColapsada] = useState(() => window.innerWidth <= ANCHO_MOVIL);
   const [pilaAbierta, setPilaAbierta] = useState(false);
   const finRef = useRef<HTMLDivElement>(null);
   const archivoRef = useRef<HTMLInputElement>(null);
@@ -287,7 +295,11 @@ export function AsistentePage() {
                   </div>
                 ) : (
                   <div key={m.id} style={estilos.turnoAsistente}>
-                    {m.contenido || <span style={estilos.textoTenue}>Consultando a {NORMA.nombre}…</span>}
+                    {m.contenido ? (
+                      <Markdown texto={m.contenido} />
+                    ) : (
+                      <span style={estilos.textoTenue}>Consultando a {NORMA.nombre}…</span>
+                    )}
                   </div>
                 ),
               )
@@ -415,7 +427,7 @@ export function AsistentePage() {
         title="Herramientas"
         open={pilaAbierta}
         onClose={() => setPilaAbierta(false)}
-        width={440}
+        width={Math.min(ANCHO_DRAWER_PILA, window.innerWidth)}
         // El Drawer sólido de antd rompía con el resto del chrome de la app,
         // donde solo el Dock/TopBar flotan sobre vidrio (ver theme/glass.ts).
         // Este panel también flota sobre el contenido, así que hereda el
@@ -443,6 +455,10 @@ export function AsistentePage() {
           artefacto={artefacto}
           onAbrir={abrirHerramienta}
           onCerrar={cerrarHerramienta}
+          // Dentro del Drawer no hay riel contraído: contraer es cerrar el cajón.
+          ancho={Math.min(ANCHO_DRAWER_PILA, window.innerWidth) - 48}
+          colapsada={false}
+          onColapsar={() => setPilaAbierta(false)}
         />
       </Drawer>
     </div>

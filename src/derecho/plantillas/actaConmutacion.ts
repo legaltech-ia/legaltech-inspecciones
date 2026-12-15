@@ -14,7 +14,7 @@ import {
 
 /**
  * Plantilla del ACTA DE CONMUTACIÓN (art. 180 par., Ley 1801 de 2016). Mirror
- * de okf-bundles/roles-profesionales/inspector-policia/plantillas/acta-conmutacion.yaml
+ * de okf-bundles/professional-role/inspector-policia/plantillas/acta-conmutacion.yaml
  * (pendienteValidacion: true — construida por paralelismo con acta-pronto-pago.yaml
  * a falta del Word/PDF original del despacho). Solo aplica a multas tipo 1 y 2
  * (`TIPOS_CONMUTACION_PERMITIDOS`); la UI debe restringir la selección de tipo

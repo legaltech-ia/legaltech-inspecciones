@@ -5,7 +5,7 @@ import type { DocumentoLegal } from './documentoLegal';
  * Plantilla del AUTO que deja constancia de la inasistencia del presunto
  * infractor a la audiencia pública y suspende el proceso verbal abreviado
  * por tres (3) días para justa causa (art. 223 núm. 3, Ley 1801 de 2016).
- * Mirror de okf-bundles/roles-profesionales/inspector-policia/plantillas/
+ * Mirror de okf-bundles/professional-role/inspector-policia/plantillas/
  * auto-inasistencia.yaml. Párrafos fijos transcritos y anonimizados de
  * docs/superpowers/plan-sources/despacho-audiencias/auto-inasistencia.txt
  * (instancia diligenciada). Este auto no lleva firma del solicitado, que no

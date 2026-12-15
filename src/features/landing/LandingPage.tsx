@@ -322,11 +322,15 @@ const CAPAS_RAG = [
 ] as const;
 
 const GARANTIAS = [
-  ['Solo cita lo que recuperó', 'Toda cita textual se valida contra el apartado exacto de la fuente. Si el texto no coincide literalmente, la respuesta se rechaza y se regenera.'],
-  ['La vigencia no es una opinión', 'El grafo registra qué norma deroga, modifica o condiciona a cuál. Una norma derogada no puede sustentar una actuación: lo impide la estructura, no el modelo.'],
-  ['Precedente con cadena completa', 'Las sentencias se conectan por aristas de reiteración y unificación. La respuesta sigue la cadena hasta el precedente vigente, no hasta el más parecido.'],
-  ['El inspector firma, siempre', 'La IA prepara borradores con fuentes enlazadas. Ninguna actuación sale del despacho sin revisión y firma humana.'],
+  ['Solo razona sobre lo que recuperó', 'El modelo no escribe de memoria: recibe los apartados recuperados del corpus y la respuesta registra cuáles usó. La verificación literal de cada cita contra su apartado exacto está en construcción; cuando entre, un borrador cuya cita no coincida palabra por palabra saldrá marcado como no publicable.'],
+  ['La vigencia se arrastra hasta el prompt', 'Cada norma recuperada llega al modelo anotada con su estado en el grafo normativo —vigente, modificada, derogada o condicionada—, porque la advertencia va dentro del texto o se pierde. El grafo todavía se está poblando: una norma sin estado registrado se muestra como desconocida, nunca como vigente.'],
+  ['El contenido jurídico es dato, no código', 'Normas, comportamientos, términos y plantillas viven en YAML revisable por abogados. Un cambio en la norma no exige un despliegue, y lo que el despacho personaliza no se pierde en la siguiente versión.'],
+  ['El inspector firma, siempre', 'La IA prepara borradores con fuentes enlazadas. Ninguna actuación sale del despacho sin revisión y firma humana, y el sistema no modela facultades que la autoridad no tiene: la apelación se concede y se remite, nunca se resuelve.'],
 ] as const;
+
+// El precedente con cadena de reiteración y unificación salió de este bloque a
+// propósito: la tabla de jurisprudencia está vacía y el prompt del analizador
+// instruye no citar jurisprudencia. Vuelve cuando haya aristas que seguir.
 
 const PRODUCTOS = [
   {
@@ -404,7 +408,10 @@ function TarjetaCelula({ celula }: { celula: Celula }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: P.texto }}>{celula.dominio}</p>
+        {/* El dominio es una sola palabra larga: sin esto no cabe en un telefono. */}
+        <p style={{ margin: 0, fontSize: 18, fontWeight: 700, color: P.texto, minWidth: 0, overflowWrap: 'anywhere' }}>
+          {celula.dominio}
+        </p>
         <span
           style={{
             display: 'inline-flex',
@@ -558,7 +565,7 @@ export function LandingPage() {
           style={{
             display: 'grid',
             gap: 64,
-            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))',
             alignItems: 'center',
             paddingTop: 48,
             paddingBottom: 48,
@@ -629,7 +636,7 @@ export function LandingPage() {
               style={{
                 marginTop: 32,
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
                 gap: 18,
               }}
             >
@@ -649,7 +656,7 @@ export function LandingPage() {
               padding: 'clamp(28px, 4vw, 48px)',
               display: 'grid',
               gap: 40,
-              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
               alignItems: 'center',
             }}
           >
@@ -716,7 +723,7 @@ export function LandingPage() {
                 marginTop: 36,
                 display: 'grid',
                 gap: 40,
-                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
                 alignItems: 'start',
               }}
             >
@@ -804,7 +811,7 @@ export function LandingPage() {
                 marginTop: 32,
                 display: 'grid',
                 gap: 28,
-                gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))',
               }}
             >
               {GARANTIAS.map(([titulo, texto]) => (
@@ -910,7 +917,7 @@ export function LandingPage() {
               style={{
                 marginTop: 40,
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
                 gap: 24,
               }}
             >
@@ -986,7 +993,7 @@ export function LandingPage() {
               padding: 'clamp(32px, 5vw, 56px)',
               display: 'grid',
               gap: 40,
-              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
               alignItems: 'start',
             }}
           >

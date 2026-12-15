@@ -1,25 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/shared/api/client';
-import type { CaseDocument } from './types';
+import { documentTypeFromFileName, type CaseDocument, type CaseDocumentOrigin } from './types';
 
+/** Shape real de CaseDocumentDTO (legalcase, Querellas Fase 1) - ver ExpedienteController en orchestrator. */
 interface CaseDocumentDTO {
   id: number;
-  fileName: string;
-  fileType: CaseDocument['fileType'];
-  origin: CaseDocument['origin'];
-  date: string;
-  fileSize: string | null;
-  storageKey: string;
+  originalFileName: string;
+  documentType: string;
+  contributingParty: string | null;
+  origin: string | null;
+  uploadDate: string | null;
+  sourceReference: string | null;
+  storageKey: string | null;
 }
 
 function toCaseDocument(dto: CaseDocumentDTO): CaseDocument {
   return {
     id: String(dto.id),
-    fileName: dto.fileName,
-    fileType: dto.fileType,
-    origin: dto.origin,
-    date: dto.date,
-    fileSize: dto.fileSize,
+    fileName: dto.originalFileName,
+    // documentType de legalcase es la categoría jurídica (SPEC_QUERELLAS.md §3), no el
+    // formato del archivo - el ícono/estilo de la UI se deriva del nombre, no de ese campo.
+    fileType: documentTypeFromFileName(dto.originalFileName),
+    origin: (dto.origin as CaseDocumentOrigin | null) ?? null,
+    date: dto.uploadDate,
+    fileSize: null,
     storageKey: dto.storageKey,
   };
 }
@@ -40,19 +44,28 @@ export function useCaseDocuments(caseId: string) {
   });
 }
 
-/** Sube el archivo a S3 (legaltech-tools) y registra la ficha en legalcase, en un solo paso. */
+/**
+ * Sube el archivo a S3 (legaltech-tools) y registra la ficha en legalcase, en un solo paso.
+ *
+ * Está fuera del hook porque el radicador sube a un `caseId` que acaba de conocer —lo
+ * devolvió el alta—, y un hook parametrizado por `caseId` no se puede llamar con uno
+ * que todavía no existía al renderizar.
+ */
+export async function subirDocumento(caseId: string, archivo: File) {
+  const body = new FormData();
+  body.append('file', archivo, archivo.name);
+  const dto = await apiFetch<CaseDocumentDTO>(`/tools/expedientes/${caseId}/documents`, {
+    method: 'POST',
+    body,
+  });
+  return toCaseDocument(dto);
+}
+
+/** El mismo paso, para una pantalla que ya tiene su expediente abierto. */
 export function useUploadCaseDocument(caseId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (archivo: File) => {
-      const body = new FormData();
-      body.append('file', archivo, archivo.name);
-      const dto = await apiFetch<CaseDocumentDTO>(`/tools/expedientes/${caseId}/documents`, {
-        method: 'POST',
-        body,
-      });
-      return toCaseDocument(dto);
-    },
+    mutationFn: (archivo: File) => subirDocumento(caseId, archivo),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: documentsKeys.byCase(caseId) });
     },

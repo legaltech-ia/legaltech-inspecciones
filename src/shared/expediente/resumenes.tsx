@@ -1,22 +1,7 @@
 import { useCaseDocuments } from '@/shared/documentos/api';
 import { useCaseEvidence } from '@/shared/pruebas/api';
 import { leerOrientaciones } from '@/shared/orientaciones/types';
-import { parseCaseMetadata, type LegalCase } from '@/shared/legalCases/types';
-import { APARTES_FALLO, type BorradorFallo } from '@/features/analisis/falloDocumento';
-
-/**
- * El borrador tal como quedó repartido al guardarlo: dos apartes viajan en
- * columnas propias de legal-cases y el resto en el blob opaco (ver
- * `guardarBorradorEnCampos` en AnalisisPage).
- */
-function leerBorradorGuardado(caso: LegalCase): Partial<Record<keyof BorradorFallo, string>> {
-  const meta = parseCaseMetadata<Record<string, string>>(caso.caseMetadata);
-  return {
-    ...meta,
-    evidences: caso.evidenceAssessment ?? '',
-    juridicResponse: caso.legalReasoning ?? '',
-  };
-}
+import type { LegalCase } from '@/shared/legalCases/types';
 
 /**
  * Los resúmenes que el riel pinta bajo cada paso. Sirven para no tener que
@@ -48,22 +33,6 @@ export function ResumenOrientacion({ caso }: { caso: LegalCase }) {
   return <>{texto.length === 0 ? 'Sin anotaciones' : `${texto.split(/\s+/).length} palabras`}</>;
 }
 
-/**
- * El avance del proyecto de decisión. Lleva la cuenta de apartes que antes
- * pintaba el bloque de cuatro tarjetas dentro del lienzo: la misma
- * información, pero en el único sitio que ya se ocupaba del progreso.
- */
 export function ResumenFallo({ caso }: { caso: LegalCase }) {
-  const borrador = leerBorradorGuardado(caso);
-  const diligenciados = APARTES_FALLO.filter(
-    ({ campo }) => (borrador[campo] ?? '').trim().length > 0,
-  ).length;
-
-  return (
-    <>
-      {diligenciados === 0
-        ? 'Sin borrador'
-        : `${diligenciados} de ${APARTES_FALLO.length} apartes`}
-    </>
-  );
+  return <>{caso.legalReasoning?.trim() ? 'Borrador redactado' : 'Sin borrador'}</>;
 }

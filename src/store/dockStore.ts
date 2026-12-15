@@ -1,19 +1,26 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-interface DockState {
+interface DockStore {
   colapsado: boolean;
   toggle: () => void;
-  setColapsado: (v: boolean) => void;
+  /** Cajón del riel en pantalla estrecha: fuera del lienzo salvo que se abra. */
+  movilAbierto: boolean;
+  abrirMovil: () => void;
+  cerrarMovil: () => void;
 }
 
-export const useDockStore = create<DockState>()(
+export const useDockStore = create<DockStore>()(
   persist(
     (set) => ({
       colapsado: false,
       toggle: () => set((s) => ({ colapsado: !s.colapsado })),
-      setColapsado: (v) => set({ colapsado: v }),
+      movilAbierto: false,
+      abrirMovil: () => set({ movilAbierto: true }),
+      cerrarMovil: () => set({ movilAbierto: false }),
     }),
-    { name: 'legaltech-dock' },
+    // Solo se recuerda el riel plegado: un cajón abierto no sobrevive a la recarga.
+    { name: 'dock-estado', partialize: (s) => ({ colapsado: s.colapsado }) },
   ),
 );
+

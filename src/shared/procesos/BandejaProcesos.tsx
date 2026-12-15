@@ -11,6 +11,7 @@ import {
   colorEstado,
   definicionDe,
   descripcionTermino,
+  estaFinalizado,
   ESTADOS_POST_FALLO,
   etiquetaEstado,
   TIPOS_PROCESO,
@@ -19,9 +20,8 @@ import {
   type TipoProceso,
 } from './types';
 import { TEXTO } from '@/theme/escala';
-import { CabeceraPagina } from '@/shared/ui/CabeceraPagina';
 
-const { Text } = Typography;
+const { Title, Text } = Typography;
 
 const TODOS = 'todos';
 /** Filtro sintético (no es un `estado` real): expedientes con fallo proferido y motivado. */
@@ -38,11 +38,18 @@ export interface BandejaProcesosProps {
   aviso?: string;
 }
 
-// Cerrado = ya no corre término: post-decisión (ESTADOS_POST_FALLO) o archivado/terminado.
-const ESTADOS_CERRADOS = [...ESTADOS_POST_FALLO, 'archivada', 'archivado', 'terminado_inactividad'];
+/**
+ * Cerrado = ya no corre término. Dos nociones distintas que se combinan sin
+ * fusionarse: el ciclo de vida técnico del expediente (`estaFinalizado`,
+ * FINALIZADO) y el catálogo de estados procesales post-fallo que aún usan
+ * comparendo/acta/apelación (`ESTADOS_POST_FALLO`). Ninguno reemplaza al otro.
+ */
+function esCerrado(estado: string): boolean {
+  return estaFinalizado(estado) || ESTADOS_POST_FALLO.includes(estado);
+}
 
 function ColumnaTermino({ fila }: { fila: FilaProceso }) {
-  const cerrado = ESTADOS_CERRADOS.includes(fila.estado);
+  const cerrado = esCerrado(fila.estado);
   const sinTermino = fila.diasTermino === undefined || fila.fechaRadicacion === '';
 
   return cerrado ? (
@@ -65,7 +72,9 @@ function TagTermino({ fila }: { fila: FilaProceso }) {
     </Tooltip>
   ) : (
     <Tooltip title={tooltip}>
-      <Tag color={diasRestantes <= 3 ? 'warning' : 'success'}>{diasRestantes} días háb.</Tag>
+      <Tag color={diasRestantes <= 3 ? 'warning' : 'success'}>
+        {diasRestantes} {diasRestantes === 1 ? 'día háb.' : 'días háb.'}
+      </Tag>
     </Tooltip>
   );
 }
@@ -183,7 +192,14 @@ export function BandejaProcesos({
         }}
       >
         <div>
-          <CabeceraPagina titulo={titulo} descripcion={descripcion} />
+          <Title level={2} style={{ margin: 0 }}>
+            {titulo}
+          </Title>
+          {descripcion && (
+            <Text type="secondary" style={{ display: 'block', marginTop: 2 }}>
+              {descripcion}
+            </Text>
+          )}
         </div>
         {accion && (
           <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => navigate(accion.ruta)}>

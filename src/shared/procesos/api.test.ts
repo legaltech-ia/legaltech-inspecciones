@@ -13,12 +13,14 @@ function caso(over: Partial<LegalCase> = {}): LegalCase {
     venueCity: 'Manizales',
     evidenceAssessment: null,
     legalReasoning: null,
-    currentStateCode: 'radicada',
     caseMetadata: null,
     background: null,
     ruling: null,
     parties: [],
     stateHistory: [],
+    status: 'ACTIVO',
+    finalizedAt: null,
+    finalizedReason: null,
     ...over,
   };
 }
@@ -39,15 +41,37 @@ describe('legalCaseAFila', () => {
     expect(fila.parteB).toBe('Parte B');
   });
 
-  it('acepta las grafías alternativas del mismo papel (queja: quejado o acusado)', () => {
+  /**
+   * En una queja el sujeto procesal es el presunto infractor, no el quejoso
+   * (art. 2.2.8.18.3.3, Decreto 768 de 2025: la queja es el procedimiento
+   * oficioso y "en ningún caso puede variar la calidad de quejoso a
+   * querellante"). Las grafías viejas --`quejado`, `acusado`-- nombraban a esa
+   * misma persona, así que siguen emparejando: lo que cambia es la casilla,
+   * que antes era la segunda.
+   */
+  it('las grafías viejas del presunto infractor siguen emparejando, ahora en su casilla', () => {
     const conQuejado = legalCaseAFila(
       caso({ caseType: 'queja', parties: [parte('quejado', 'Vecino')] }),
     );
     const conAcusado = legalCaseAFila(
       caso({ caseType: 'queja', parties: [parte('acusado', 'Vecino')] }),
     );
-    expect(conQuejado.parteB).toBe('Vecino');
-    expect(conAcusado.parteB).toBe('Vecino');
+    const conCanonico = legalCaseAFila(
+      caso({ caseType: 'queja', parties: [parte('presuntoInfractor', 'Vecino')] }),
+    );
+    expect(conQuejado.parteA).toBe('Vecino');
+    expect(conAcusado.parteA).toBe('Vecino');
+    expect(conCanonico.parteA).toBe('Vecino');
+  });
+
+  /** El quejoso da noticia y no es parte; ocupa la otra casilla, no la del sujeto. */
+  it('el quejoso no ocupa la casilla del presunto infractor', () => {
+    const fila = legalCaseAFila(
+      caso({ caseType: 'queja', parties: [parte('quejoso', 'Quien avisa')] }),
+    );
+
+    expect(fila.parteB).toBe('Quien avisa');
+    expect(fila.parteA).toBe('No identificado');
   });
 
   it('cae a los roles heredados en inglés de los expedientes viejos', () => {
@@ -90,15 +114,20 @@ describe('legalCaseAFila', () => {
     expect(fila.parteA).toBe('No identificado');
   });
 
-  it('solo marca fallo cuando hay estado post-decisión Y motivación guardada', () => {
-    const sinMotivacion = legalCaseAFila(caso({ currentStateCode: 'fallo_emitido' }));
-    const conMotivacion = legalCaseAFila(
-      caso({ currentStateCode: 'fallo_emitido', legalReasoning: 'Se resuelve...' }),
+  it('marca fallo solo cuando hay motivación guardada, sin importar el ciclo de vida', () => {
+    const sinMotivacion = legalCaseAFila(caso({ status: 'FINALIZADO' }));
+    const conMotivacionActivo = legalCaseAFila(caso({ legalReasoning: 'Se resuelve...' }));
+    const conMotivacionFinalizado = legalCaseAFila(
+      caso({ status: 'FINALIZADO', legalReasoning: 'Se resuelve...' }),
     );
-    const motivacionSinEstado = legalCaseAFila(caso({ legalReasoning: 'Borrador' }));
     expect(sinMotivacion.tieneFallo).toBe(false);
-    expect(conMotivacion.tieneFallo).toBe(true);
-    expect(motivacionSinEstado.tieneFallo).toBe(false);
+    expect(conMotivacionActivo.tieneFallo).toBe(true);
+    expect(conMotivacionFinalizado.tieneFallo).toBe(true);
+  });
+
+  it('el estado de la fila refleja el ciclo de vida real (ACTIVO/FINALIZADO)', () => {
+    expect(legalCaseAFila(caso({ status: 'ACTIVO' })).estado).toBe('ACTIVO');
+    expect(legalCaseAFila(caso({ status: 'FINALIZADO' })).estado).toBe('FINALIZADO');
   });
 
   it('lee asunto y término de caseMetadata cuando existen', () => {

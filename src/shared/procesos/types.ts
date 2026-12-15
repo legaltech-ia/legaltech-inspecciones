@@ -46,27 +46,45 @@ export const TIPOS_PROCESO: Record<TipoProceso, DefinicionTipoProceso> = {
   },
   queja: {
     label: 'Queja',
+    /*
+     * La queja es el procedimiento OFICIOSO (art. 2.2.8.18.3.3, Decreto 768 de
+     * 2025): la adelanta la autoridad y su ÚNICO sujeto procesal es el presunto
+     * infractor. Por eso un comparendo se tramita como queja, y por eso esta
+     * entrada se parece a la de `comparendo` y no a la de `querella`.
+     *
+     * El quejoso --quien da noticia-- NO es parte: el mismo artículo dice que
+     * "en ningún caso puede variar la calidad de quejoso a querellante". Ocupa
+     * la segunda casilla porque la bandeja pinta dos columnas, no porque sea
+     * un sujeto procesal.
+     *
+     * Las grafías viejas (`quejado`, `acusado`, PLAINTIFF/DEFENDANT del esquema
+     * en inglés) se conservan como alias: los expedientes ya radicados las
+     * traen y tienen que seguir emparejando.
+     */
     roles: [
-      ['quejoso', 'plaintiff'],
-      ['quejado', 'acusado', 'defendant'],
+      ['presuntoInfractor', 'infractor', 'quejado', 'acusado', 'defendant'],
+      ['quejoso', 'autoridad', 'plaintiff'],
     ],
-    rotulos: ['Quejoso', 'Quejado'],
+    rotulos: ['Presunto infractor', 'Quejoso'],
     ruta: (id) => `/panel/quejas/${id}`,
     diasTerminoPorDefecto: 15,
   },
   comparendo: {
     label: 'Comparendo',
+    // 'presuntoInfractor' es como llega hoy del expediente: antes de que hubiera
+    // fallo no hay infractor, hay un presunto. Sin el, la bandeja mostraba
+    // "No identificado" en un comparendo que si traia su parte.
     roles: [
-      ['infractor', 'defendant'],
+      ['presuntoInfractor', 'infractor', 'defendant'],
       ['autoridad', 'plaintiff'],
     ],
-    rotulos: ['Infractor', 'Autoridad'],
+    rotulos: ['Presunto infractor', 'Autoridad'],
     ruta: (id) => `/panel/comparendos/${id}`,
   },
   acta_firmeza: {
     label: 'Acta de firmeza',
     roles: [
-      ['infractor', 'defendant'],
+      ['presuntoInfractor', 'infractor', 'defendant'],
       ['autoridad', 'plaintiff'],
     ],
     rotulos: ['Infractor', 'Autoridad'],
@@ -105,6 +123,9 @@ export function definicionDe(tipo: string): DefinicionTipoProceso | undefined {
  * inventarle un nombre.
  */
 export const ESTADO_LABEL: Record<string, string> = {
+  // Ciclo de vida real (Fase 2/3) -- lo unico que legalcase expone hoy.
+  ACTIVO: 'Activo',
+  FINALIZADO: 'Finalizado',
   radicada: 'Radicada',
   en_tramite: 'En trámite',
   audiencia_programada: 'Audiencia programada',
@@ -140,6 +161,8 @@ export const ESTADO_LABEL: Record<string, string> = {
 };
 
 export const ESTADO_COLOR: Record<string, string> = {
+  ACTIVO: 'blue',
+  FINALIZADO: 'default',
   radicada: 'blue',
   en_tramite: 'gold',
   audiencia_programada: 'purple',
@@ -172,18 +195,27 @@ export const ESTADO_COLOR: Record<string, string> = {
   expedida: 'purple',
 };
 
-export function etiquetaEstado(codigo: string): string {
-  return ESTADO_LABEL[codigo] ?? codigo;
+/**
+ * El parámetro admite `undefined` porque en la práctica llega: un expediente
+ * con `current_state_code` NULL pasa por `caso.currentStateCode as Estado…`,
+ * el `as` lo tapa en compilación y el panel acababa pintando el texto
+ * "undefined" junto al asunto.
+ */
+export function etiquetaEstado(codigo: string | null | undefined): string {
+  return codigo ? (ESTADO_LABEL[codigo] ?? codigo) : 'Sin estado';
 }
 
-export function colorEstado(codigo: string): string {
-  return ESTADO_COLOR[codigo] ?? 'default';
+export function colorEstado(codigo: string | null | undefined): string {
+  return codigo ? (ESTADO_COLOR[codigo] ?? 'default') : 'default';
 }
 
 /**
- * Estados posteriores a la decisión: el expediente ya tiene fallo proferido
- * o quedó cerrado por conciliación/2ª instancia/acta expedida. También es
- * el set de "cerrado" para la columna Término (ver ColumnaTermino).
+ * Estados procesales/jurídicos posteriores al fallo, de los flujos que aún
+ * viven sobre `currentStateCode` (comparendo, acta de firmeza, apelación).
+ * Deliberadamente separado del ciclo de vida técnico del expediente
+ * (ACTIVO/FINALIZADO, ver CaseLifecycleStatus y `estaFinalizado` abajo):
+ * un expediente puede estar FINALIZADO sin haber pasado por ninguno de estos
+ * estados, y viceversa. No confundir ni fusionar ambas nociones.
  */
 export const ESTADOS_POST_FALLO = [
   'fallo_emitido',
@@ -195,6 +227,15 @@ export const ESTADOS_POST_FALLO = [
   'revocado',
   'expedida',
 ];
+
+/**
+ * true cuando el expediente ya cerró su ciclo de vida técnico (Fase 2/3,
+ * CaseLifecycleStatus.FINALIZADO) -- no dice nada sobre el estado procesal ni
+ * sustituye a ESTADOS_POST_FALLO, que es otro catálogo con otro propósito.
+ */
+export function estaFinalizado(estado: string): boolean {
+  return estado === 'FINALIZADO';
+}
 
 /** Fila de la bandeja: lo mínimo que se muestra de cualquier expediente. */
 export interface FilaProceso {
@@ -225,12 +266,20 @@ export function descripcionTermino(fila: Pick<FilaProceso, 'diasTerminoPresuntiv
 
 const SIN_IDENTIFICAR = 'No identificado';
 
-/** Primer party cuyo rol esté en la lista de candidatos, respetando ese orden. */
+/**
+ * Primer party cuyo rol esté en la lista de candidatos, respetando ese orden.
+ *
+ * Se normalizan LOS DOS lados. Antes solo se bajaba a minúsculas el rol
+ * guardado, así que cualquier alias escrito en camelCase --`presuntoInfractor`,
+ * el nombre canónico del sujeto de una queja-- no emparejaba nunca y la parte
+ * salía como "No identificado" sin que nada avisara.
+ */
 function nombrePorRol(caso: LegalCase, roles: string[]): string {
   const partes = caso.parties ?? [];
   return (
-    roles.map((rol) => partes.find((p) => p.partyRole?.toLowerCase() === rol)).find(Boolean)
-      ?.fullName ?? SIN_IDENTIFICAR
+    roles
+      .map((rol) => partes.find((p) => p.partyRole?.toLowerCase() === rol.toLowerCase()))
+      .find(Boolean)?.fullName ?? SIN_IDENTIFICAR
   );
 }
 
@@ -250,7 +299,7 @@ export function legalCaseAFila(caso: LegalCase): FilaProceso {
   return {
     id: caso.id,
     tipo: caso.caseType,
-    radicado: caso.filingNumber,
+    radicado: caso.filingNumber ?? 'Sin radicar',
     parteA: nombrePorRol(caso, rolesA),
     parteB: nombrePorRol(caso, rolesB),
     asunto:
@@ -258,11 +307,13 @@ export function legalCaseAFila(caso: LegalCase): FilaProceso {
       caso.background?.reliefSought ??
       caso.background?.allegedFacts ??
       'Sin asunto registrado',
-    estado: caso.currentStateCode,
+    estado: caso.status,
     fechaRadicacion: historia[0]?.changedAt ?? caso.createdAt ?? '',
-    fechaUltimoMovimiento: historia[historia.length - 1]?.changedAt ?? caso.createdAt ?? '',
+    fechaUltimoMovimiento: historia[historia.length - 1]?.changedAt ?? caso.finalizedAt ?? caso.createdAt ?? '',
     diasTermino,
     diasTerminoPresuntivo: meta.diasTermino === undefined && diasTermino !== undefined,
-    tieneFallo: ESTADOS_POST_FALLO.includes(caso.currentStateCode) && Boolean(caso.legalReasoning),
+    // legalcase no expone fecha de fallo por separado hoy: con legalReasoning guardado ya
+    // hay un fallo redactado, independiente de si el expediente ya se finalizo o no.
+    tieneFallo: Boolean(caso.legalReasoning),
   };
 }

@@ -5,7 +5,7 @@ import { incluirSi, type DocumentoLegal } from './documentoLegal';
  * Plantilla del AUTO que deja constancia de la impugnación oportuna del
  * ciudadano, avoca conocimiento y fija fecha de audiencia pública dentro del
  * proceso verbal abreviado (art. 223, Ley 1801 de 2016).
- * Mirror de okf-bundles/roles-profesionales/inspector-policia/plantillas/
+ * Mirror de okf-bundles/professional-role/inspector-policia/plantillas/
  * auto-avoca-cita-audiencia.yaml. Párrafos fijos transcritos y anonimizados
  * de docs/superpowers/plan-sources/despacho-audiencias/auto-cita-audiencia.txt
  * (plantilla en blanco) y auto-avoca-audiencia.txt (instancia diligenciada).

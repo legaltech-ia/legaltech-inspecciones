@@ -10,18 +10,18 @@ import {
   Tag,
   Typography,
   App,
+  Table,
 } from 'antd';
 import {
-  DownloadOutlined,
   FilePdfOutlined,
-  FileWordOutlined,
   PrinterOutlined,
-  UploadOutlined,
   SearchOutlined,
   SafetyCertificateOutlined,
+  UnorderedListOutlined,
 } from '@ant-design/icons';
 import { Sparkles } from 'lucide-react';
 import dayjs from 'dayjs';
+import { Link } from 'react-router-dom';
 import {
   generarActaFirmeza,
   actaFirmezaComoDocumento,
@@ -34,26 +34,29 @@ import {
   type TipoMulta,
 } from '@/derecho';
 import { calcularTermino } from '@/shared/terminos/diasHabiles';
-import { parsearBdComparendos, type Comparendo, type ReporteImportacion } from './comparendos';
-import { extraerComparendoPdf } from './extraerComparendoPdf';
-import { descargarDocumentoLegalPdf } from '@/shared/documentos/documentoLegalPdf';
+import type { GeneroCiudadano } from '@/derecho/generoDetectado';
+import { compararPorProceso, esIncidenteFirmeza, type Comparendo } from './comparendos';
+import { extraerComparendoPdf, type ComparendoExtraido } from './extraerComparendoPdf';
 import { VistaPreviaActa } from '@/shared/documentos/VistaPreviaActa';
-import { descargarDocumentoLegalDocx } from '@/shared/documentos/documentoLegalDocx';
 import { ExpedientePrevioButton } from '@/shared/documentos/ExpedientePrevioButton';
+import { DescargarExpedienteOficialButton } from '@/shared/documentos/DescargarExpedienteOficialButton';
+import { DescargarActaFirmezaOficialButton } from '@/shared/documentos/DescargarActaFirmezaOficialButton';
+import { GeneracionMasivaActasButton } from '@/shared/documentos/GeneracionMasivaActasButton';
+import { TextoCierreActa } from '@/shared/documentos/TextoCierreActa';
 import { ReincidenciaCausalField } from '@/shared/components/ReincidenciaCausalField';
 import { PdfViewer } from '@/shared/documentos/PdfViewer';
 import { ELEVACION, PALETA } from '@/theme/theme';
 import { useInspeccionStore } from '@/store/inspeccionStore';
 import { useAiChat } from '@/shared/ai/useAiChat';
 import { Campo } from '@/shared/ui/Campo';
-import { Bloque } from '@/shared/ui/Bloque';
-import { TEXTO, RADIO, RELLENO } from '@/theme/escala';
+import { Tarjeta } from '@/shared/ui/Tarjeta';
+import { TEXTO } from '@/theme/escala';
 import { useComparendosStore } from '@/shared/comparendos/store';
-import { CabeceraPagina } from '@/shared/ui/CabeceraPagina';
-import { ESPACIO } from '@/theme/escala';
-import { NORMA } from '@/shared/ai/identity';
+import { CargarBaseComparendosButton } from '@/shared/comparendos/CargarBaseComparendosButton';
 
-const { Text } = Typography;
+const { Title, Text } = Typography;
+
+const CLAVE_DESPACHO = 'acta-firmeza:despacho';
 
 const DATOS_INICIALES: DatosActaFirmeza = {
   municipio: 'Manizales',
@@ -82,7 +85,7 @@ const TIPO_MULTA_OPCIONES = ([1, 2, 3, 4] as TipoMulta[]).map((t) => ({
   label: `Tipo ${t}: ${MULTA_GENERAL[t].smdlv} SMDLV ($ ${liquidarMulta(t).valorBase.toLocaleString('es-CO')})`,
 }));
 
-const ETIQUETA_CAMPO: Partial<Record<keyof Comparendo, string>> = {
+const ETIQUETA_CAMPO: Partial<Record<keyof ComparendoExtraido, string>> = {
   comparendo: 'No. comparendo',
   solicitado: 'Nombre',
   cedula: 'Cédula',
@@ -101,29 +104,40 @@ export function ActasFirmezaPage() {
   const inspeccion = useInspeccionStore((s) => s.config);
   const [ruta, setRuta] = useState<'pdf' | 'excel'>('pdf');
   const [datos, setDatos] = useState<DatosActaFirmeza>(() => {
-    // El despacho (municipio, inspector, inspección) ya no se edita en esta
-    // pantalla: viene de Ajustes/useInspeccionStore, fuente única.
+    // Prioridad: store de inspección (contexto persistido) > recuerdo local > defaults.
+    const despacho = localStorage.getItem(CLAVE_DESPACHO);
+    const base = despacho ? { ...DATOS_INICIALES, ...JSON.parse(despacho) } : DATOS_INICIALES;
     const store = useInspeccionStore.getState().config;
     return {
-      ...DATOS_INICIALES,
-      municipio: store.municipio || DATOS_INICIALES.municipio,
-      inspectorNombre: store.inspectorNombre || DATOS_INICIALES.inspectorNombre,
-      inspeccion: store.inspeccion || DATOS_INICIALES.inspeccion,
+      ...base,
+      municipio: store.municipio || base.municipio,
+      inspectorNombre: store.inspectorNombre || base.inspectorNombre,
+      inspeccion: store.inspeccion || base.inspeccion,
     };
   });
   // La BD es una sola para toda la app y sobrevive al cambio de pantalla: antes
   // cada página tenía su copia en useState y el .xlsx cargado aquí no existía
   // en la queja de al lado.
   const bd = useComparendosStore((s) => s.comparendos);
-  const setBd = useComparendosStore((s) => s.cargar);
-  const [origenBd, setOrigenBd] = useState<'demo' | 'archivo'>('demo');
+  // Orden natural por PROCESO ("2026-1, 2026-2, …, 2026-10"), no alfabético —
+  // el mismo orden que sigue la generación masiva y el .zip.
+  const bdOrdenada = useMemo(() => [...bd].sort(compararPorProceso), [bd]);
+  const [seleccionMasivaKeys, setSeleccionMasivaKeys] = useState<string[]>([]);
   const [apelo, setApelo] = useState(false);
   const [extrayendo, setExtrayendo] = useState(false);
-  const [camposExtraidos, setCamposExtraidos] = useState<(keyof Comparendo)[]>([]);
+  const [camposExtraidos, setCamposExtraidos] = useState<(keyof ComparendoExtraido)[]>([]);
   const [pdfEscaneado, setPdfEscaneado] = useState(false);
   const [archivoComparendo, setArchivoComparendo] = useState<File | null>(null);
-  const [reporteImportacion, setReporteImportacion] = useState<ReporteImportacion | null>(null);
-  const archivoBdRef = useRef<HTMLInputElement>(null);
+  // Estado "Incidente" del registro seleccionado en la base activa — null si el
+  // registro no viene de la BD (p. ej. PDF subido a mano), caso en el que no
+  // aplica esta protección. Solo bloquea la descarga del Acta de Firmeza; el
+  // Expediente y las demás funciones del registro siguen disponibles.
+  const [incidenteSeleccionado, setIncidenteSeleccionado] = useState<string | null>(null);
+  // Columna oficial "Genero" del registro seleccionado en la base activa —
+  // fuente principal para elegir la plantilla (ver resolverGeneroCiudadano);
+  // null si el registro no viene de la BD o la columna no trae un valor
+  // reconocido, caso en el que el botón cae a la detección textual.
+  const [generoColumnaSeleccionada, setGeneroColumnaSeleccionada] = useState<GeneroCiudadano | null>(null);
   const archivoPdfRef = useRef<HTMLInputElement>(null);
 
   function set<K extends keyof DatosActaFirmeza>(k: K, v: DatosActaFirmeza[K]) {
@@ -166,6 +180,15 @@ export function ActasFirmezaPage() {
     }
   }, [msjIA]);
 
+  // El despacho (municipio, inspección, inspector) se recuerda entre sesiones.
+  useEffect(() => {
+    const { municipio, inspeccion, inspectorNombre, inspectorCargo } = datos;
+    localStorage.setItem(
+      CLAVE_DESPACHO,
+      JSON.stringify({ municipio, inspeccion, inspectorNombre, inspectorCargo }),
+    );
+  }, [datos.municipio, datos.inspeccion, datos.inspectorNombre, datos.inspectorCargo]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Ruta A: PDF del comparendo ───────────────────────────────────────
   async function cargarComparendoPdf(archivo: File | undefined) {
     if (!archivo) return;
@@ -175,6 +198,8 @@ export function ActasFirmezaPage() {
     // Se guarda el File aunque falle la extracción — el inspector debe poder
     // ver el PDF subido incluso si no se detectó ningún campo automáticamente.
     setArchivoComparendo(archivo);
+    setIncidenteSeleccionado(null); // fuera de la BD: no aplica el filtro por estado
+    setGeneroColumnaSeleccionada(null); // fuera de la BD: cae a detección textual
     try {
       const { datos: extraidos, camposDetectados, textoDisponible } =
         await extraerComparendoPdf(archivo);
@@ -196,31 +221,13 @@ export function ActasFirmezaPage() {
     }
   }
 
-  // ── Ruta B: BD de comparendos (Excel) ────────────────────────────────
-  async function cargarExcel(archivo: File | undefined) {
-    if (!archivo) return;
-    try {
-      const { comparendos: registros, reporte } = await parsearBdComparendos(archivo);
-      setReporteImportacion(reporte);
-      if (registros.length === 0) {
-        message.warning('El archivo no contiene comparendos reconocibles.');
-        return;
-      }
-      setBd(registros);
-      setOrigenBd('archivo');
-      message.success(`BD cargada: ${reporte.leidas.toLocaleString('es-CO')} comparendos (${reporte.descartadas} descartados).`);
-    } catch {
-      message.error('No fue posible leer el archivo. Verifique que sea la BD de comparendos (.xlsx).');
-    } finally {
-      if (archivoBdRef.current) archivoBdRef.current.value = '';
-    }
-  }
-
   function seleccionarComparendo(numero: string) {
     const c = bd.find((x) => x.comparendo === numero);
     if (!c) return;
     setApelo(c.apelo);
     setCamposExtraidos([]);
+    setIncidenteSeleccionado(c.incidente);
+    setGeneroColumnaSeleccionada(c.genero);
     setDatos((prev) => ({
       ...prev,
       proceso: c.proceso,
@@ -252,7 +259,13 @@ export function ActasFirmezaPage() {
     };
   }, [datos.fechaComparendo]);
 
+  // La BD real trae "Tipo de multa" fuera de 1-4 (p. ej. 5, sin modelar en
+  // MULTA_GENERAL): liquidarMulta lanzaría una excepción no controlada y
+  // tumbaría toda la página. Se valida acá, antes de tocar `generarActaFirmeza`.
+  const tipoMultaModelado = ([1, 2, 3, 4] as const).includes(datos.tipoMulta as 1 | 2 | 3 | 4);
+
   const listaParaGenerar =
+    tipoMultaModelado &&
     datos.comparendo && datos.solicitado && datos.cedula && datos.fechaComparendo && datos.proceso;
 
   const acta = useMemo(
@@ -260,36 +273,133 @@ export function ActasFirmezaPage() {
     [datos, listaParaGenerar],
   );
 
-  const liq = acta?.liquidacion ?? liquidarMulta(datos.tipoMulta, datos.causal);
+  const liq = acta?.liquidacion ?? (tipoMultaModelado ? liquidarMulta(datos.tipoMulta, datos.causal) : null);
+
+  // Protección por estado: solo aplica cuando el registro viene de la base
+  // activa (incidenteSeleccionado !== null) y su "Incidente" no es FIRMEZA.
+  const noEsFirmezaEnBase = incidenteSeleccionado !== null && !esIncidenteFirmeza(incidenteSeleccionado);
 
   return (
     <div>
-      <CabeceraPagina
-        titulo="Actas de firmeza"
-        descripcion="Constancia de firmeza de la multa general señalada en una orden de comparendo (art. 223A, literal e, Ley 1801 de 2016, adicionado por la Ley 2197 de 2022)."
-      />
-      <div style={{ height: ESPACIO.lg }} />
+      <Title level={2} style={{ marginBottom: 8, fontWeight: 700, color: PALETA.texto }}>
+        Actas de firmeza
+      </Title>
+      <div style={{ marginBottom: 32 }}>
+        <Text type="secondary" style={{ fontSize: TEXTO.titulo, lineHeight: 1.6 }}>
+          Constancia de firmeza de la multa general señalada en una orden de comparendo
+          (art. 223A, literal e, Ley 1801 de 2016, adicionado por la Ley 2197 de 2022).
+        </Text>
+      </div>
 
-      <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        {/* ── Columna izquierda: un solo contenedor, no cinco tarjetas
-            compitiendo por peso — mismo lenguaje que querellas/quejas
-            (ver AreaTrabajoExpediente). ─────────────────────────────── */}
-        <section
+      {/* ── Cola de trabajo: actas de firmeza cargadas desde el CSV/Excel ── */}
+      <Tarjeta style={{ marginBottom: 22 }}>
+        <div
           style={{
-            flex: '1 1 380px',
-            maxWidth: 460,
-            minWidth: 340,
-            background: PALETA.superficie,
-            border: `1px solid ${PALETA.borde}`,
-            borderRadius: RADIO.tarjeta,
-            boxShadow: ELEVACION.base,
-            padding: RELLENO.tarjeta,
             display: 'flex',
-            flexDirection: 'column',
-            gap: ESPACIO.lg,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 12,
           }}
         >
-          <Bloque titulo="Origen de los datos del comparendo">
+          <Text strong style={{ flex: '1 1 auto', minWidth: 0 }}>
+            Cola de trabajo — actas de firmeza ({bd.length})
+          </Text>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <GeneracionMasivaActasButton
+              seleccionados={bd.filter((c) => seleccionMasivaKeys.includes(c.comparendo))}
+              todos={bd}
+            />
+            <Link to="/panel/procesos">
+              <Button size="small" icon={<UnorderedListOutlined />}>
+                Ver todos los procesos
+              </Button>
+            </Link>
+          </div>
+        </div>
+        <CargarBaseComparendosButton />
+        <Table<Comparendo>
+          size="small"
+          pagination={{ pageSize: 8, hideOnSinglePage: true }}
+          // Sin esto la tabla se corta por la derecha en un teléfono y se lleva el botón Abrir.
+          scroll={{ x: 'max-content' }}
+          dataSource={bdOrdenada}
+          rowKey={(c) => c.comparendo}
+          rowSelection={{
+            selectedRowKeys: seleccionMasivaKeys,
+            onChange: (keys) => setSeleccionMasivaKeys(keys as string[]),
+          }}
+          onRow={(c) => ({
+            onClick: () => seleccionarComparendo(c.comparendo),
+            style: { cursor: 'pointer' },
+          })}
+          columns={[
+            { title: 'Proceso', dataIndex: 'proceso', key: 'proceso', width: 120 },
+            { title: 'Comparendo', dataIndex: 'comparendo', key: 'comparendo', width: 150 },
+            { title: 'Infractor', dataIndex: 'solicitado', key: 'solicitado', ellipsis: true },
+            {
+              title: 'Multa',
+              dataIndex: 'tipoMulta',
+              key: 'tipoMulta',
+              width: 80,
+              render: (t: TipoMulta) => `Tipo ${t}`,
+            },
+            {
+              title: 'Reincidencia',
+              dataIndex: 'causal',
+              key: 'causal',
+              width: 160,
+              render: (c: CausalIncremento) =>
+                c === 'ninguna' ? (
+                  <Tag color="default">Sin reincidencia</Tag>
+                ) : (
+                  <Tag color="volcano">{INCREMENTO_LABEL[c]}</Tag>
+                ),
+            },
+            {
+              title: 'Estado',
+              key: 'estado',
+              width: 110,
+              render: (_: unknown, c: Comparendo) =>
+                datos.comparendo === c.comparendo ? (
+                  <Tag color="processing">En edición</Tag>
+                ) : (
+                  <Tag color="default">Pendiente</Tag>
+                ),
+            },
+            {
+              title: '',
+              key: 'accion',
+              width: 90,
+              render: (_: unknown, c: Comparendo) => (
+                <Button
+                  size="small"
+                  type={datos.comparendo === c.comparendo ? 'primary' : 'default'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    seleccionarComparendo(c.comparendo);
+                  }}
+                >
+                  {datos.comparendo === c.comparendo ? 'Abierto' : 'Abrir'}
+                </Button>
+              ),
+            },
+          ]}
+        />
+        <div style={{ fontSize: TEXTO.menor, color: PALETA.textoTenue, marginTop: 8 }}>
+          Seleccione un comparendo de la cola para cargarlo en el editor (HITL) y generar su acta.
+        </div>
+      </Tarjeta>
+
+      <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        {/* ── Columna izquierda ─────────────────────────────────── */}
+        <div style={{ flex: '1 1 380px', maxWidth: 460, minWidth: 340 }}>
+          {/* Origen de los datos: dos rutas */}
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 12 }}>
+              Origen de los datos del comparendo
+            </Text>
             <Segmented
               block
               value={ruta}
@@ -300,39 +410,6 @@ export function ActasFirmezaPage() {
               ]}
               style={{ marginBottom: 14 }}
             />
-
-            {/* La cola era una tabla a lo ancho de la página, con más peso
-                que la vista y edición del acta. Un selector compacto —
-                mismo lenguaje que "o uno ya radicado" en querellas/quejas —
-                cubre lo mismo sin dominar la pantalla. Solo en la pestaña
-                PDF: la de Excel ya trae su propio buscador sobre la BD. */}
-            {bd.length > 0 && ruta === 'pdf' && (
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: ESPACIO.md, marginBottom: ESPACIO.sm }}>
-                  <span style={{ flex: 1, height: 1, background: PALETA.borde }} />
-                  <span style={{ fontSize: TEXTO.nota, color: PALETA.textoTenue }}>
-                    o uno de la cola ({bd.length})
-                  </span>
-                  <span style={{ flex: 1, height: 1, background: PALETA.borde }} />
-                </div>
-                <Select
-                  showSearch
-                  allowClear
-                  style={{ width: '100%' }}
-                  placeholder="Comparendo, cédula o nombre…"
-                  suffixIcon={<SearchOutlined />}
-                  value={datos.comparendo || undefined}
-                  onChange={(v) => v && seleccionarComparendo(v)}
-                  filterOption={(input, option) =>
-                    String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                  }
-                  options={bd.map((c) => ({
-                    value: c.comparendo,
-                    label: `${c.comparendo} · ${c.solicitado} · CC ${c.cedula}`,
-                  }))}
-                />
-              </div>
-            )}
 
             {ruta === 'pdf' ? (
               <>
@@ -404,10 +481,7 @@ export function ActasFirmezaPage() {
                   <Text type="secondary" style={{ fontSize: TEXTO.base }}>
                     Buscar comparendo
                   </Text>
-                  <Tag color={origenBd === 'archivo' ? 'green' : 'blue'}>
-                    {origenBd === 'archivo' ? 'BD del despacho' : 'BD de demostración'} ·{' '}
-                    {bd.length.toLocaleString('es-CO')}
-                  </Tag>
+                  <Tag color="blue">{bd.length.toLocaleString('es-CO')} registros</Tag>
                 </div>
                 <Select
                   showSearch
@@ -424,51 +498,32 @@ export function ActasFirmezaPage() {
                     label: `${c.comparendo} · ${c.solicitado} · CC ${c.cedula}`,
                   }))}
                 />
-                <input
-                  ref={archivoBdRef}
-                  type="file"
-                  accept=".xlsx,.xls"
-                  style={{ display: 'none' }}
-                  onChange={(e) => void cargarExcel(e.target.files?.[0])}
-                />
-                <Button icon={<UploadOutlined />} onClick={() => archivoBdRef.current?.click()} block>
-                  Cargar BD de comparendos (.xlsx)
-                </Button>
-                {reporteImportacion && (
-                  <Alert
-                    type="info"
-                    showIcon
-                    style={{ marginTop: 10, borderRadius: 14 }}
-                    message={`Filas leídas: ${reporteImportacion.totalFilas} · Válidas: ${reporteImportacion.leidas} · Descartadas: ${reporteImportacion.descartadas}`}
-                    description={
-                      reporteImportacion.descartadas > 0 ? (
-                        <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-                          {Object.entries(reporteImportacion.motivos).map(([motivo, count]) => (
-                            <li key={motivo} style={{ fontSize: TEXTO.menor }}>
-                              {motivo}: {count}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null
-                    }
-                  />
-                )}
-                <div style={{ fontSize: TEXTO.menor, color: PALETA.textoTenue, marginTop: 10 }}>
-                  Si la BD trae la columna REINCIDENTE, la reincidencia se precarga y puede
-                  ajustarse en el formulario.
+                <div style={{ fontSize: TEXTO.menor, color: PALETA.textoTenue }}>
+                  Para cargar o reemplazar la BD de comparendos, use "Cargar base de comparendos
+                  (.xlsx)" arriba, en la cola de trabajo. La reincidencia se toma de la columna
+                  oficial "Reincidencia" y puede ajustarse en el formulario.
                 </div>
               </>
             )}
-          </Bloque>
+          </Tarjeta>
 
           {/* Verificación de términos */}
           {apelo && (
             <Alert
               type="error"
               showIcon
-              style={{ borderRadius: 16 }}
+              style={{ marginBottom: 18, borderRadius: 16 }}
               message="El comparendo registra objeción"
               description="La orden fue objetada dentro del término: no procede acta de firmeza. Corresponde dar trámite de proceso verbal abreviado."
+            />
+          )}
+          {!apelo && noEsFirmezaEnBase && (
+            <Alert
+              type="error"
+              showIcon
+              style={{ marginBottom: 18, borderRadius: 16 }}
+              message="Este registro no está marcado como FIRMEZA en la base activa."
+              description={`Incidente registrado: "${incidenteSeleccionado || 'vacío'}". El Expediente y las demás funciones de este registro siguen disponibles.`}
             />
           )}
           {!apelo && terminos && (
@@ -476,7 +531,7 @@ export function ActasFirmezaPage() {
               <Alert
                 type="success"
                 showIcon
-                style={{ borderRadius: 16 }}
+                style={{ marginBottom: 18, borderRadius: 16 }}
                 message="Procede la firmeza"
                 description={`Vencieron los ${TERMINOS_COMPARENDO.firmezaDias} días hábiles (el ${terminos.firmeza.fechaVencimiento.format('D [de] MMMM')}) sin objeción ni ejercicio de los beneficios del art. 180.`}
               />
@@ -484,7 +539,7 @@ export function ActasFirmezaPage() {
               <Alert
                 type="warning"
                 showIcon
-                style={{ borderRadius: 16 }}
+                style={{ marginBottom: 18, borderRadius: 16 }}
                 message="Términos aún en curso: no procede la firmeza"
                 description={`El ciudadano puede objetar hasta el ${terminos.objecion.fechaVencimiento.format('D [de] MMMM')} (3 días hábiles) y acogerse a los beneficios del art. 180 hasta el ${terminos.firmeza.fechaVencimiento.format('D [de] MMMM')} (5 días hábiles, art. 223A).`}
               />
@@ -492,7 +547,11 @@ export function ActasFirmezaPage() {
           )}
 
           {/* Datos del acta (formulario del inspector) */}
-          <Bloque titulo="Datos del acta">
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 14 }}>
+              Datos del acta
+            </Text>
+
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 12 }}>
               <Campo label="No. de acta / proceso">
                 <Input value={datos.proceso} onChange={(e) => set('proceso', e.target.value)} placeholder="2026-0000" />
@@ -517,38 +576,51 @@ export function ActasFirmezaPage() {
             </div>
 
             {/* Liquidación */}
-            <div style={{ background: '#eef4fa', borderRadius: 16, padding: '12px 16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: TEXTO.base }}>
-                <Text type="secondary">
-                  Multa tipo {liq.tipo} ({liq.smdlvLetras} SMDLV)
-                </Text>
-                <Text>$ {liq.valorBase.toLocaleString('es-CO')}</Text>
-              </div>
-              {liq.porcentajeIncremento > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: TEXTO.base, marginTop: 4 }}>
-                  <Text type="secondary">Incremento {liq.porcentajeIncremento}%</Text>
-                  <Text>$ {liq.valorIncremento.toLocaleString('es-CO')}</Text>
+            {liq ? (
+              <div style={{ background: '#eef4fa', borderRadius: 16, padding: '12px 16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: TEXTO.base }}>
+                  <Text type="secondary">
+                    Multa tipo {liq.tipo} ({liq.smdlvLetras} SMDLV)
+                  </Text>
+                  <Text>$ {liq.valorBase.toLocaleString('es-CO')}</Text>
                 </div>
-              )}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  marginTop: 8,
-                  paddingTop: 8,
-                  borderTop: `1px solid ${PALETA.borde}`,
-                }}
-              >
-                <Text strong>Valor a recaudar</Text>
-                <Text strong style={{ color: PALETA.azulOscuro }}>
-                  $ {liq.valorTotal.toLocaleString('es-CO')}
-                </Text>
+                {liq.porcentajeIncremento > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: TEXTO.base, marginTop: 4 }}>
+                    <Text type="secondary">Incremento {liq.porcentajeIncremento}%</Text>
+                    <Text>$ {liq.valorIncremento.toLocaleString('es-CO')}</Text>
+                  </div>
+                )}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    marginTop: 8,
+                    paddingTop: 8,
+                    borderTop: `1px solid ${PALETA.borde}`,
+                  }}
+                >
+                  <Text strong>Valor a recaudar</Text>
+                  <Text strong style={{ color: PALETA.azulOscuro }}>
+                    $ {liq.valorTotal.toLocaleString('es-CO')}
+                  </Text>
+                </div>
               </div>
-            </div>
-          </Bloque>
+            ) : (
+              <Alert
+                type="error"
+                showIcon
+                message={`Tipo de multa no reconocido (${datos.tipoMulta})`}
+                description="No está modelado en el sistema (solo existen los tipos 1 a 4). No se puede liquidar ni generar el acta de firmeza para este registro."
+              />
+            )}
+          </Tarjeta>
 
           {/* Datos del comparendo (editables) */}
-          <Bloque titulo="Datos del comparendo">
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 14 }}>
+              Datos del comparendo
+            </Text>
+
             <Campo label="No. comparendo">
               <Input value={datos.comparendo} onChange={(e) => set('comparendo', e.target.value)} placeholder="17-001-…" />
             </Campo>
@@ -604,7 +676,7 @@ export function ActasFirmezaPage() {
                   loading={enviandoIA}
                   disabled={enviandoIA}
                 >
-                  Asistir con {NORMA.nombre} (redacta hechos)
+                  Asistir con IA (redacta hechos)
                 </Button>
                 {enviandoIA && (
                   <Button size="small" danger onClick={() => detenerIA()}>
@@ -640,47 +712,73 @@ export function ActasFirmezaPage() {
                 options={TIPO_MULTA_OPCIONES}
               />
             </Campo>
-          </Bloque>
+          </Tarjeta>
 
-          {/* Membrete y acciones — el despacho (municipio/inspector/inspección)
-              ya no se edita aquí, viene de Ajustes. */}
-          <div
-            style={{
-              borderTop: `1px solid ${PALETA.borde}`,
-              paddingTop: ESPACIO.lg,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: ESPACIO.md,
-            }}
-          >
-            {!inspeccion.membreteDataUrl && (
-              <Text type="secondary" style={{ fontSize: TEXTO.menor }}>
-                Aún no hay membrete. Ábrelo con el asistente "Configurar inspección" (botón flotante) para guardarlo una vez.
-              </Text>
-            )}
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <Button
-                type="primary"
-                size="large"
-                icon={<DownloadOutlined />}
-                disabled={!acta || apelo}
-                onClick={() => acta && void descargarDocumentoLegalPdf(actaFirmezaComoDocumento(acta), inspeccion.membreteDataUrl)}
-                style={{ fontWeight: 600 }}
+          {/* Despacho y membrete */}
+          <Tarjeta>
+            <Text strong style={{ display: 'block', marginBottom: 14 }}>
+              Despacho
+            </Text>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 12 }}>
+              <Campo label="Municipio (alcaldía)">
+                <Input value={datos.municipio} onChange={(e) => set('municipio', e.target.value)} />
+              </Campo>
+              <Campo label="Inspector">
+                <Input value={datos.inspectorNombre} onChange={(e) => set('inspectorNombre', e.target.value)} />
+              </Campo>
+            </div>
+            <Campo label="Inspección">
+              <Input value={datos.inspeccion} onChange={(e) => set('inspeccion', e.target.value)} />
+            </Campo>
+
+            <Campo label="Membrete de la alcaldía (encabezado del acta)">
+              <div
+                style={{
+                  background: inspeccion.membreteDataUrl ? PALETA.azulSuave : '#eef4fa',
+                  borderRadius: 12,
+                  padding: '10px 14px',
+                  fontSize: TEXTO.base,
+                  color: inspeccion.membreteDataUrl ? PALETA.azulOscuro : PALETA.textoSuave,
+                }}
               >
-                Descargar PDF
-              </Button>
-              <Button
-                size="large"
-                icon={<FileWordOutlined />}
-                disabled={!acta || apelo}
-                onClick={() => acta && void descargarDocumentoLegalDocx(actaFirmezaComoDocumento(acta), inspeccion.membreteDataUrl)}
-              >
-                Descargar .docx
-              </Button>
+                {inspeccion.membreteDataUrl
+                  ? 'Membrete cargado desde la configuración de la inspección.'
+                  : 'Aún no hay membrete. Ábrelo con el asistente "Configurar inspección" (botón flotante) para guardarlo una vez.'}
+              </div>
+            </Campo>
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
+              {/* Única vía de descarga individual del Acta de Firmeza: plantilla
+                  DOCX oficial del despacho (motor OOXML/MERGEFIELD), nunca PDF ni
+                  un .docx sintetizado desde texto — conserva membrete, logos,
+                  tablas y estilos originales byte a byte. */}
+              <DescargarActaFirmezaOficialButton
+                disabled={!acta || apelo || noEsFirmezaEnBase}
+                generoColumna={generoColumnaSeleccionada}
+                registro={{
+                  proceso: datos.proceso,
+                  comparendo: datos.comparendo,
+                  articuloNumeral: datos.articuloNumeral,
+                  solicitante: datos.solicitante,
+                  solicitado: datos.solicitado,
+                  cedula: datos.cedula,
+                  direccion: datos.direccion,
+                  telefono: datos.telefono,
+                  fechaComparendo: datos.fechaComparendo,
+                  fechaResolucion: datos.fechaResolucion,
+                  lugar: datos.lugar,
+                  hechos: datos.hechos,
+                  tipoMulta: datos.tipoMulta,
+                  // El botón está disabled cuando liq es null (tipo de multa sin
+                  // modelar): este valor de relleno nunca llega a usarse.
+                  liquidacion: liq ?? liquidarMulta(1, 'ninguna'),
+                  apelo,
+                }}
+              />
               <Button
                 size="large"
                 icon={<PrinterOutlined />}
-                disabled={!acta || apelo}
+                disabled={!acta || apelo || noEsFirmezaEnBase}
                 onClick={() => window.print()}
               >
                 Imprimir
@@ -704,40 +802,60 @@ export function ActasFirmezaPage() {
                   hechos: datos.hechos,
                 }}
               />
+              {/* Descarga independiente desde la plantilla oficial real del despacho
+                  (EXPEDIENTE PLANTILLA.docx) — no se mezcla con el acta ni con el
+                  expediente sintetizado de ExpedientePrevioButton. */}
+              <DescargarExpedienteOficialButton
+                disabled={!acta || apelo}
+                registro={{
+                  proceso: datos.proceso,
+                  comparendo: datos.comparendo,
+                  articuloNumeral: datos.articuloNumeral,
+                  solicitante: datos.solicitante,
+                  solicitado: datos.solicitado,
+                  cedula: datos.cedula,
+                  direccion: datos.direccion,
+                  telefono: datos.telefono,
+                  fechaComparendo: datos.fechaComparendo,
+                  hechos: datos.hechos,
+                }}
+                fechaConstanciaSugerida={terminos?.firmeza.fechaVencimiento}
+              />
             </div>
-          </div>
-        </section>
+          </Tarjeta>
+
+          {/* Independiente de la descarga del .docx: reutiliza el mismo nombre, queja,
+              fecha, tipo de multa y causal ya seleccionados — no pide nada de nuevo. */}
+          <TextoCierreActa
+            nombre={datos.solicitado}
+            queja={datos.proceso}
+            fechaResolucion={datos.fechaResolucion}
+            tipoMulta={datos.tipoMulta}
+            causal={datos.causal}
+          />
+        </div>
 
         {/* ── Columna derecha: vista previa del acta ─────────────── */}
         <div style={{ flex: '1 1 520px', minWidth: 380 }}>
           {!acta ? (
             <div
               style={{
-                background: 'transparent',
-                border: `1px dashed ${PALETA.borde}`,
-                borderRadius: 20,
+                background: PALETA.superficie,
+                borderRadius: 24,
+                boxShadow: ELEVACION.base,
                 padding: '70px 40px',
                 textAlign: 'center',
                 color: PALETA.textoTenue,
               }}
             >
-              <SafetyCertificateOutlined style={{ fontSize: 40, marginBottom: 14, color: PALETA.borde }} />
+              <SafetyCertificateOutlined style={{ fontSize: 40, marginBottom: 14, color: '#c9cdd3' }} />
               <div style={{ fontSize: TEXTO.titulo }}>
                 Suba el PDF del comparendo o selecciónelo de la base de datos.
                 El acta se redacta aquí en tiempo real.
               </div>
             </div>
           ) : (
-            <div
-              id="acta-imprimible"
-              style={{
-                background: PALETA.superficie,
-                border: `1px solid ${PALETA.borde}`,
-                borderRadius: 16,
-                boxShadow: '0 2px 8px rgba(32,33,36,0.06)',
-                overflow: 'hidden',
-              }}
-            >
+            <div id="acta-imprimible">
               <VistaPreviaActa
                 acta={actaFirmezaComoDocumento(acta)}
                 membreteDataUrl={inspeccion.membreteDataUrl}
